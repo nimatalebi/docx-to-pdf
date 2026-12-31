@@ -28,7 +28,7 @@ RUN pip3 install  \
     --no-cache-dir \
     -r requirements.txt
 
-COPY . .
+COPY main.py .
 
 EXPOSE 8080
 

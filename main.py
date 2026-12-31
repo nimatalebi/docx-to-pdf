@@ -2,6 +2,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import Response
 import subprocess
 import uuid
+from pathlib import Path
 import os
 import shutil
 
@@ -20,19 +21,33 @@ async def root():
 @app.post("/convert")
 async def convert(file: UploadFile = File(...)):
 
+    extension = Path(file.filename or "").suffix.lower()
+    if extension not in {".doc", ".docx", ".xls", ".xlsx", ".xlsm"}:
+        raise HTTPException(status_code=415, detail="Unsupported file type")
+
     uid = str(uuid.uuid4())
 
-    input_path = os.path.join(TEMP_DIR, f"{uid}.docx")
+    input_path = os.path.join(TEMP_DIR, f"{uid}{extension}")
     output_path = os.path.join(TEMP_DIR, f"{uid}.pdf")
 
+    profile = Path(TEMP_DIR, uid).resolve()
     try:
-
+        # Very high macro security with no trusted document locations.
+        user = profile / "user"
+        user.mkdir(parents=True)
+        (user / "registrymodifications.xcu").write_text(
+            '<oor:items xmlns:oor="http://openoffice.org/2001/registry">'
+            '<item oor:path="/org.openoffice.Office.Common/Security/Scripting">'
+            '<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>'
+            '</item></oor:items>', encoding="utf-8"
+        )
         with open(input_path, "wb") as f:
             shutil.copyfileobj(file.file, f)
 
         process = subprocess.run(
             [
                 "soffice",
+                f"-env:UserInstallation={profile.as_uri()}",
                 "--headless",
                 "--nologo",
                 "--nofirststartwizard",
@@ -71,6 +86,7 @@ async def convert(file: UploadFile = File(...)):
         )
 
     finally:
+        shutil.rmtree(profile, ignore_errors=True)
 
         try:
             if os.path.exists(input_path):
